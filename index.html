@@ -1,0 +1,416 @@
+import React, { useState, useEffect } from 'react';
+import { Trophy, Play, RotateCcw, User, ArrowRight, CheckCircle, XCircle, Timer } from 'lucide-react';
+
+// Dữ liệu các vật thể
+const GAME_ITEMS = [
+  { id: 1, name: 'Cá mập', emoji: '🦈', correctZone: 'DUNG', desc: 'Thuôn nhọn' },
+  { id: 2, name: 'Tàu ngầm', emoji: '🛥️', correctZone: 'DUNG', desc: 'Thuôn nhọn' },
+  { id: 3, name: 'Tàu cao tốc', emoji: '🚄', correctZone: 'DUNG', desc: 'Thuôn nhọn' },
+  { id: 4, name: 'Mũi tên', emoji: '🏹', correctZone: 'DUNG', desc: 'Thuôn nhọn' },
+  { id: 5, name: 'Chim ưng', emoji: '🦅', correctZone: 'DUNG', desc: 'Thuôn nhọn' },
+  { id: 6, name: 'Cái dù', emoji: '🪂', correctZone: 'SAI', desc: 'Cản gió/nước' },
+  { id: 7, name: 'Thùng hàng', emoji: '📦', correctZone: 'SAI', desc: 'Cản gió/nước' },
+  { id: 8, name: 'Xe buýt', emoji: '🚌', correctZone: 'SAI', desc: 'Cản gió/nước' },
+  { id: 9, name: 'Bức tường', emoji: '🧱', correctZone: 'SAI', desc: 'Cản gió/nước' },
+  { id: 10, name: 'Biển báo', emoji: '🛑', correctZone: 'SAI', desc: 'Cản gió/nước' }
+];
+
+export default function App() {
+  // Trạng thái điều hướng: 'START', 'GAME', 'LEADERBOARD'
+  const [currentScreen, setCurrentScreen] = useState('START');
+  const [teamName, setTeamName] = useState('');
+  
+  // Trạng thái trò chơi
+  const [items, setItems] = useState([]);
+  const [placedItems, setPlacedItems] = useState({}); // { itemId: 'DUNG' | 'SAI' }
+  const [score, setScore] = useState(0);
+  const [feedback, setFeedback] = useState(null); // { text, type }
+  
+  // Trạng thái kéo thả & chọn (cho mobile)
+  const [draggedItemId, setDraggedItemId] = useState(null);
+  const [selectedItemId, setSelectedItemId] = useState(null);
+
+  // Thời gian
+  const [startTime, setStartTime] = useState(null);
+  const [elapsedTime, setElapsedTime] = useState(0);
+
+  // Bảng xếp hạng
+  const [leaderboard, setLeaderboard] = useState([]);
+
+  // Load bảng xếp hạng từ LocalStorage khi khởi động
+  useEffect(() => {
+    const saved = localStorage.getItem('aerodynamics_leaderboard');
+    if (saved) {
+      setLeaderboard(JSON.parse(saved));
+    }
+  }, []);
+
+  // Timer effect (Bộ đếm thời gian trực tiếp)
+  useEffect(() => {
+    let interval;
+    if (currentScreen === 'GAME' && startTime) {
+      interval = setInterval(() => {
+        setElapsedTime(Math.floor((Date.now() - startTime) / 1000));
+      }, 1000);
+    }
+    return () => clearInterval(interval);
+  }, [currentScreen, startTime]);
+
+  // Hàm format thời gian ra định dạng mm:ss
+  const formatTime = (seconds) => {
+    if (seconds === undefined) return "--:--";
+    const m = Math.floor(seconds / 60).toString().padStart(2, '0');
+    const s = (seconds % 60).toString().padStart(2, '0');
+    return `${m}:${s}`;
+  };
+
+  // Xáo trộn mảng
+  const shuffleArray = (array) => {
+    const newArr = [...array];
+    for (let i = newArr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [newArr[i], newArr[j]] = [newArr[j], newArr[i]];
+    }
+    return newArr;
+  };
+
+  const startGame = (e) => {
+    e?.preventDefault();
+    if (!teamName.trim()) {
+      alert("Vui lòng nhập tên nhóm!");
+      return;
+    }
+    setItems(shuffleArray(GAME_ITEMS));
+    setPlacedItems({});
+    setScore(0);
+    setFeedback(null);
+    setStartTime(Date.now());
+    setElapsedTime(0);
+    setCurrentScreen('GAME');
+  };
+
+  const handleDropItem = (itemId, targetZone) => {
+    if (placedItems[itemId]) return; // Đã đặt rồi thì bỏ qua
+
+    const item = GAME_ITEMS.find(i => i.id === itemId);
+    const isCorrect = item.correctZone === targetZone;
+    
+    // Tính điểm
+    if (isCorrect) {
+      setScore(prev => prev + 10);
+      showFeedback(`+10 điểm! ${item.name} xếp đúng.`, 'success');
+    } else {
+      setScore(prev => prev - 5);
+      showFeedback(`-5 điểm! ${item.name} xếp sai.`, 'error');
+    }
+
+    // Cập nhật vị trí
+    setPlacedItems(prev => {
+      const newPlaced = { ...prev, [itemId]: targetZone };
+      
+      // Kiểm tra kết thúc game
+      if (Object.keys(newPlaced).length === GAME_ITEMS.length) {
+        setTimeout(() => endGame(score + (isCorrect ? 10 : -5)), 1500);
+      }
+      return newPlaced;
+    });
+
+    setDraggedItemId(null);
+    setSelectedItemId(null);
+  };
+
+  const showFeedback = (text, type) => {
+    setFeedback({ text, type });
+    setTimeout(() => setFeedback(null), 1500);
+  };
+
+  const endGame = (finalScore) => {
+    const finalTime = Math.floor((Date.now() - startTime) / 1000);
+
+    const newEntry = {
+      id: Date.now(),
+      teamName,
+      score: finalScore,
+      time: finalTime,
+      date: new Date().toLocaleDateString('vi-VN')
+    };
+    
+    // Xếp hạng: Ưu tiên điểm số cao hơn. Nếu điểm bằng nhau, ưu tiên thời gian ít hơn
+    const newLeaderboard = [...leaderboard, newEntry].sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.time - b.time;
+    });
+
+    setLeaderboard(newLeaderboard);
+    localStorage.setItem('aerodynamics_leaderboard', JSON.stringify(newLeaderboard));
+    
+    setCurrentScreen('LEADERBOARD');
+  };
+
+  const clearLeaderboard = () => {
+    if(window.confirm("Bạn có chắc muốn xóa toàn bộ bảng xếp hạng?")) {
+      setLeaderboard([]);
+      localStorage.removeItem('aerodynamics_leaderboard');
+    }
+  }
+
+  // Lọc items theo khu vực
+  const unassignedItems = items.filter(item => !placedItems[item.id]);
+  const dungItems = items.filter(item => placedItems[item.id] === 'DUNG');
+  const saiItems = items.filter(item => placedItems[item.id] === 'SAI');
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 font-sans text-gray-800 flex flex-col items-center py-8 px-4">
+      {/* Header chung */}
+      <div className="text-center mb-8 max-w-3xl">
+        <h1 className="text-3xl md:text-4xl font-extrabold text-blue-800 mb-2 drop-shadow-sm">
+          Lực Cản & Hình Dáng
+        </h1>
+        <p className="text-gray-600 font-medium">
+          Trò chơi phân loại: Hình dáng nào giúp giảm lực cản (ĐÚNG) và hình dáng nào gây cản nước/cản gió (SAI)?
+        </p>
+      </div>
+
+      {/* MÀN HÌNH BẮT ĐẦU */}
+      {currentScreen === 'START' && (
+        <div className="bg-white p-8 rounded-2xl shadow-xl w-full max-w-md transform transition-all">
+          <div className="flex justify-center mb-6">
+            <div className="w-20 h-20 bg-blue-100 rounded-full flex items-center justify-center">
+              <Trophy className="w-10 h-10 text-blue-600" />
+            </div>
+          </div>
+          <h2 className="text-2xl font-bold text-center mb-6">Đăng ký Nhóm chơi</h2>
+          <form onSubmit={startGame} className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Tên nhóm / Tên người chơi</label>
+              <div className="relative">
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                  <User className="h-5 w-5 text-gray-400" />
+                </div>
+                <input
+                  type="text"
+                  value={teamName}
+                  onChange={(e) => setTeamName(e.target.value)}
+                  className="pl-10 block w-full rounded-lg border-gray-300 bg-gray-50 border p-3 focus:ring-blue-500 focus:border-blue-500 outline-none transition-colors"
+                  placeholder="Ví dụ: Nhóm 1..."
+                  required
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg transition-colors"
+            >
+              <Play className="w-5 h-5" /> Bắt đầu ngay
+            </button>
+            
+            {leaderboard.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setCurrentScreen('LEADERBOARD')}
+                className="w-full flex items-center justify-center gap-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold py-3 px-4 rounded-lg transition-colors mt-4"
+              >
+                Xem Bảng xếp hạng
+              </button>
+            )}
+          </form>
+        </div>
+      )}
+
+      {/* MÀN HÌNH TRÒ CHƠI */}
+      {currentScreen === 'GAME' && (
+        <div className="w-full max-w-5xl flex flex-col gap-6">
+          {/* Header trong game */}
+          <div className="flex justify-between items-center bg-white p-4 rounded-xl shadow-md">
+            <div className="font-bold text-lg flex items-center gap-2">
+              <User className="text-blue-500" /> {teamName}
+            </div>
+            <div className="flex items-center gap-4">
+              <div className="text-lg font-bold flex items-center gap-1 text-gray-600 bg-gray-100 px-3 py-1 rounded-full">
+                <Timer className="w-5 h-5 text-gray-500" /> {formatTime(elapsedTime)}
+              </div>
+              <div className="text-xl font-black text-blue-700 bg-blue-100 px-4 py-1 rounded-full">
+                Điểm: {score}
+              </div>
+            </div>
+          </div>
+
+          {/* Feedback Overlay */}
+          {feedback && (
+            <div className={`fixed top-1/4 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-50 px-6 py-3 rounded-full font-bold text-lg shadow-2xl animate-bounce flex items-center gap-2 ${feedback.type === 'success' ? 'bg-green-500 text-white' : 'bg-red-500 text-white'}`}>
+              {feedback.type === 'success' ? <CheckCircle /> : <XCircle />}
+              {feedback.text}
+            </div>
+          )}
+
+          {/* Khu vực phân loại (Drop Zones) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Cột ĐÚNG */}
+            <div 
+              className={`bg-green-50 rounded-2xl p-4 border-4 border-dashed transition-all duration-300 ${selectedItemId ? 'border-green-400 hover:bg-green-100 cursor-pointer' : 'border-green-300'}`}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (draggedItemId) handleDropItem(draggedItemId, 'DUNG');
+              }}
+              onClick={() => {
+                if (selectedItemId) handleDropItem(selectedItemId, 'DUNG');
+              }}
+            >
+              <div className="text-center mb-4">
+                <h3 className="text-2xl font-bold text-green-700">ĐÚNG</h3>
+                <p className="text-sm text-green-600 font-medium">Hình dáng thuôn nhọn (Giảm lực cản)</p>
+              </div>
+              <div className="min-h-[200px] flex flex-wrap gap-3 justify-center items-start content-start">
+                {dungItems.map(item => (
+                  <div key={item.id} className="bg-white p-3 rounded-xl shadow-sm border border-green-200 flex flex-col items-center w-24 animate-fade-in-up">
+                    <span className="text-4xl mb-1">{item.emoji}</span>
+                    <span className="text-xs font-semibold text-center">{item.name}</span>
+                  </div>
+                ))}
+                {dungItems.length === 0 && <p className="text-green-300 text-center w-full mt-10">Kéo/chạm vật thể vào đây</p>}
+              </div>
+            </div>
+
+            {/* Cột SAI */}
+            <div 
+              className={`bg-red-50 rounded-2xl p-4 border-4 border-dashed transition-all duration-300 ${selectedItemId ? 'border-red-400 hover:bg-red-100 cursor-pointer' : 'border-red-300'}`}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (draggedItemId) handleDropItem(draggedItemId, 'SAI');
+              }}
+              onClick={() => {
+                if (selectedItemId) handleDropItem(selectedItemId, 'SAI');
+              }}
+            >
+              <div className="text-center mb-4">
+                <h3 className="text-2xl font-bold text-red-700">SAI</h3>
+                <p className="text-sm text-red-600 font-medium">Hình dáng cản nước/gió (Tăng lực cản)</p>
+              </div>
+              <div className="min-h-[200px] flex flex-wrap gap-3 justify-center items-start content-start">
+                {saiItems.map(item => (
+                  <div key={item.id} className="bg-white p-3 rounded-xl shadow-sm border border-red-200 flex flex-col items-center w-24 animate-fade-in-up">
+                    <span className="text-4xl mb-1">{item.emoji}</span>
+                    <span className="text-xs font-semibold text-center">{item.name}</span>
+                  </div>
+                ))}
+                {saiItems.length === 0 && <p className="text-red-300 text-center w-full mt-10">Kéo/chạm vật thể vào đây</p>}
+              </div>
+            </div>
+          </div>
+
+          {/* Kho vật thể chờ phân loại */}
+          <div className="bg-white/60 p-6 rounded-2xl shadow-inner mt-4">
+            <h3 className="text-center text-gray-500 font-semibold mb-4 text-sm uppercase tracking-wider">
+              {unassignedItems.length > 0 ? 'Kéo hoặc chạm vào vật thể bên dưới để phân loại' : 'Hoàn thành! Đang tính điểm...'}
+            </h3>
+            <div className="flex flex-wrap gap-4 justify-center">
+              {unassignedItems.map(item => (
+                <div 
+                  key={item.id}
+                  draggable
+                  onDragStart={() => setDraggedItemId(item.id)}
+                  onDragEnd={() => setDraggedItemId(null)}
+                  onClick={() => setSelectedItemId(selectedItemId === item.id ? null : item.id)}
+                  className={`
+                    bg-white p-4 rounded-xl shadow-md cursor-grab active:cursor-grabbing flex flex-col items-center w-28 
+                    transform transition-all duration-200 hover:scale-105 hover:shadow-lg
+                    ${selectedItemId === item.id ? 'ring-4 ring-blue-400 scale-110 shadow-xl' : 'border border-gray-100'}
+                  `}
+                >
+                  <span className="text-5xl mb-2 select-none">{item.emoji}</span>
+                  <span className="text-sm font-bold text-gray-700 text-center select-none">{item.name}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MÀN HÌNH BẢNG XẾP HẠNG */}
+      {currentScreen === 'LEADERBOARD' && (
+        <div className="bg-white p-6 md:p-8 rounded-2xl shadow-xl w-full max-w-2xl">
+          <div className="flex justify-center mb-4">
+            <Trophy className="w-16 h-16 text-yellow-500" />
+          </div>
+          <h2 className="text-3xl font-bold text-center mb-8 text-gray-800">Bảng Xếp Hạng</h2>
+          
+          {leaderboard.length === 0 ? (
+            <p className="text-center text-gray-500 my-8">Chưa có dữ liệu nào. Hãy là người đầu tiên chơi!</p>
+          ) : (
+            <div className="bg-gray-50 rounded-xl overflow-hidden border border-gray-200">
+              <table className="w-full text-left">
+                <thead className="bg-gray-100 text-gray-600 text-sm uppercase">
+                  <tr>
+                    <th className="py-3 px-4 text-center w-16">Hạng</th>
+                    <th className="py-3 px-4">Nhóm / Người chơi</th>
+                    <th className="py-3 px-4 text-center">Thời gian</th>
+                    <th className="py-3 px-4 text-center">Ngày</th>
+                    <th className="py-3 px-4 text-right">Điểm</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-200">
+                  {leaderboard.map((entry, index) => (
+                    <tr key={entry.id} className={`transition-colors hover:bg-white ${index === 0 ? 'bg-yellow-50/50 font-semibold' : ''}`}>
+                      <td className="py-4 px-4 text-center">
+                        {index === 0 ? <span className="inline-block w-8 h-8 bg-yellow-400 text-white rounded-full leading-8 font-bold">1</span> : 
+                         index === 1 ? <span className="inline-block w-8 h-8 bg-gray-300 text-white rounded-full leading-8 font-bold">2</span> : 
+                         index === 2 ? <span className="inline-block w-8 h-8 bg-orange-300 text-white rounded-full leading-8 font-bold">3</span> : 
+                         <span className="text-gray-500">{index + 1}</span>}
+                      </td>
+                      <td className="py-4 px-4 text-gray-800 flex items-center gap-2">
+                        {index === 0 && <Trophy className="w-4 h-4 text-yellow-500"/>}
+                        {entry.teamName}
+                      </td>
+                      <td className="py-4 px-4 text-center font-mono text-gray-600 font-medium">{formatTime(entry.time)}</td>
+                      <td className="py-4 px-4 text-center text-gray-500 text-sm">{entry.date}</td>
+                      <td className="py-4 px-4 text-right font-bold text-blue-600 text-lg">{entry.score}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div className="mt-8 flex flex-col sm:flex-row gap-4 justify-center">
+            <button
+              onClick={() => {
+                setTeamName('');
+                setCurrentScreen('START');
+              }}
+              className="flex-1 flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-lg transition-colors"
+            >
+              <RotateCcw className="w-5 h-5" /> Chơi lượt mới
+            </button>
+            <button
+              onClick={() => setCurrentScreen('START')}
+              className="flex-1 flex items-center justify-center gap-2 bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-3 px-6 rounded-lg transition-colors"
+            >
+               Về trang chủ
+            </button>
+          </div>
+          
+          {leaderboard.length > 0 && (
+             <div className="mt-6 text-center">
+               <button onClick={clearLeaderboard} className="text-xs text-red-500 hover:underline">
+                 Xóa dữ liệu bảng xếp hạng
+               </button>
+             </div>
+          )}
+        </div>
+      )}
+
+      {/* Styles phụ cho animation */}
+      <style dangerouslySetInnerHTML={{__html: `
+        @keyframes fadeInUp {
+          from { opacity: 0; transform: translateY(10px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in-up {
+          animation: fadeInUp 0.3s ease-out forwards;
+        }
+      `}} />
+    </div>
+  );
+}
